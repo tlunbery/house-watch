@@ -50,9 +50,9 @@ describe("houses", () => {
 
 describe("settings", () => {
   it("defaults, saves, and validates the time zone", async () => {
-    expect(await apiJson("/api/settings")).toEqual({ timezone: "America/New_York" });
+    expect(await apiJson("/api/settings")).toEqual({ timezone: "America/New_York", rate_cents: 3000 });
     await apiJson("/api/settings", { method: "PUT", json: { timezone: "Europe/London" } });
-    expect(await apiJson("/api/settings")).toEqual({ timezone: "Europe/London" });
+    expect(await apiJson("/api/settings")).toEqual({ timezone: "Europe/London", rate_cents: 3000 });
     expect((await api("/api/settings", { method: "PUT", json: { timezone: "Mars/Base" } })).status).toBe(400);
     await apiJson("/api/settings", { method: "PUT", json: { timezone: "America/New_York" } });
   });

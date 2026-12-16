@@ -4,7 +4,7 @@ import { body, fail, id, str } from "../http";
 import { nowIso } from "../clock";
 import { getHouse, type House } from "./houses";
 import { getTimezone } from "./settings";
-import { getOpenEntry } from "./entries";
+import { houseTotals, owedByHouse } from "../money";
 import {
   addDays, expandDates, firstDueDate, localToUtc, nextDueDate, remindAt, toDay, utcToLocalDate,
   type Remind, type RepeatKind, type Schedule,
@@ -269,9 +269,10 @@ tasks.get("/today", async (c) => {
   const nexts = (await c.env.DB.prepare(
     `${OCC_SELECT} WHERE o.done_at IS NULL AND t.active = 1 AND h.archived = 0 ORDER BY o.due_at`,
   ).all<OccRow>()).results;
+  const owed = await owedByHouse(c.env.DB);
   const rows = houses.map((house) => {
     const n = nexts.find((o) => o.house_id === house.id);
-    return { house, next: n ? toOcc(n, now) : null };
+    return { house, next: n ? toOcc(n, now) : null, owed_cents: owed.get(house.id) ?? 0 };
   });
   rows.sort((a, b) => {
     if (a.next && b.next) return a.next.due_at < b.next.due_at ? -1 : a.next.due_at > b.next.due_at ? 1 : 0;
@@ -279,7 +280,7 @@ tasks.get("/today", async (c) => {
   });
 
   return c.json({
-    open_entry: await getOpenEntry(c.env.DB),
+    totals: await houseTotals(c.env.DB, null, tz, now),
     overdue: occs.filter((o) => o.due_date < today),
     today: occs.filter((o) => o.due_date === today),
     houses: rows,

@@ -3,18 +3,19 @@ import type { AppEnv } from "../env";
 import { body, fail, id, isoOrFail, str } from "../http";
 import { nowIso } from "../clock";
 import { getHouse } from "./houses";
-import { getTimezone } from "./settings";
-import { addDays, localToUtc, monthStart, utcToLocalDate, weekStart } from "../time";
+import { getRateCents, getTimezone } from "./settings";
+import { houseTotals } from "../money";
 
-type EntryRow = { id: number; house_id: number; start_at: string; end_at: string | null; note: string; created_at: string };
-export type Entry = Omit<EntryRow, "created_at"> & { minutes: number | null; photos: { id: number; url: string }[] };
+type EntryRow = { id: number; house_id: number; start_at: string; note: string; amount_cents: number };
+export type Entry = EntryRow & { photos: { id: number; url: string }[] };
+type Payment = { id: number; house_id: number; amount_cents: number; paid_at: string; note: string };
+type Expense = { id: number; house_id: number; description: string; amount_cents: number; spent_at: string };
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/heic", "image/heif", "image/webp"]);
 const MAX_PHOTO = 10 * 1024 * 1024;
-
-function minutes(start: string, end: string | null): number | null {
-  return end ? Math.round((Date.parse(end) - Date.parse(start)) / 60_000) : null;
-}
+const MAX_EXPENSE_CENTS = 10_000_000;
+const ENTRY_COLS = "id, house_id, start_at, note, amount_cents";
+const EXPENSE_COLS = "id, house_id, description, amount_cents, spent_at";
 
 async function withPhotos(db: D1Database, rows: EntryRow[]): Promise<Entry[]> {
   if (!rows.length) return [];
@@ -23,75 +24,62 @@ async function withPhotos(db: D1Database, rows: EntryRow[]): Promise<Entry[]> {
     .prepare(`SELECT id, entry_id FROM photos WHERE entry_id IN (${ids.map(() => "?").join(",")}) ORDER BY id`)
     .bind(...ids).all<{ id: number; entry_id: number }>();
   return rows.map((r) => ({
-    id: r.id, house_id: r.house_id, start_at: r.start_at, end_at: r.end_at, note: r.note,
-    minutes: minutes(r.start_at, r.end_at),
+    id: r.id, house_id: r.house_id, start_at: r.start_at, note: r.note, amount_cents: r.amount_cents,
     photos: results.filter((p) => p.entry_id === r.id).map((p) => ({ id: p.id, url: `/api/photos/${p.id}` })),
   }));
 }
 
 async function getEntry(db: D1Database, entryId: number): Promise<Entry> {
-  const row = await db.prepare("SELECT * FROM time_entries WHERE id = ?").bind(entryId).first<EntryRow>();
+  const row = await db.prepare(`SELECT ${ENTRY_COLS} FROM time_entries WHERE id = ?`).bind(entryId).first<EntryRow>();
   if (!row) fail(404, "not_found");
   return (await withPhotos(db, [row]))[0];
 }
 
-export async function getOpenEntry(db: D1Database): Promise<(Entry & { house_name: string }) | null> {
-  const row = await db
-    .prepare("SELECT e.*, h.name AS house_name FROM time_entries e JOIN houses h ON h.id = e.house_id WHERE e.end_at IS NULL ORDER BY e.start_at DESC LIMIT 1")
-    .first<EntryRow & { house_name: string }>();
-  if (!row) return null;
-  return { ...(await withPhotos(db, [row]))[0], house_name: row.house_name };
+async function getExpense(db: D1Database, expenseId: number): Promise<Expense> {
+  const row = await db.prepare(`SELECT ${EXPENSE_COLS} FROM expenses WHERE id = ?`).bind(expenseId).first<Expense>();
+  if (!row) fail(404, "not_found");
+  return row;
 }
 
-function checkOrder(start: string, end: string | null) {
-  if (end && Date.parse(end) <= Date.parse(start)) fail(400, "end_before_start");
+/** Optional whole-cents field within [min, max]; undefined if absent. */
+function cents(b: Record<string, unknown>, key: string, min: number, max: number, error: string): number | undefined {
+  const v = b[key];
+  if (v === undefined) return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) fail(400, error);
+  return v;
+}
+
+async function requireHouse(db: D1Database, houseId: number) {
+  const house = await getHouse(db, houseId);
+  if (!house) fail(404, "not_found");
+  return house;
 }
 
 const entries = new Hono<AppEnv>();
 
-entries.post("/houses/:id/clock-in", async (c) => {
+entries.post("/houses/:id/check-in", async (c) => {
   const houseId = id(c.req.param("id"));
-  const house = await getHouse(c.env.DB, houseId);
-  if (!house) fail(404, "not_found");
+  const house = await requireHouse(c.env.DB, houseId);
   if (house.archived) fail(400, "house_archived");
   const now = nowIso(c);
-  // Conditional insert: two quick taps can never both open an entry.
   const row = await c.env.DB.prepare(
-    `INSERT INTO time_entries (house_id, start_at, note, created_at)
-     SELECT ?, ?, '', ? WHERE NOT EXISTS (SELECT 1 FROM time_entries WHERE end_at IS NULL) RETURNING id`,
-  ).bind(houseId, now, now).first<{ id: number }>();
-  if (!row) {
-    const open = await getOpenEntry(c.env.DB);
-    fail(409, "already_clocked_in", { entry_id: open?.id, house_id: open?.house_id, house_name: open?.house_name });
-  }
-  return c.json(await getEntry(c.env.DB, row.id), 201);
+    "INSERT INTO time_entries (house_id, start_at, end_at, note, amount_cents, created_at) VALUES (?, ?, ?, '', ?, ?) RETURNING id",
+  ).bind(houseId, now, now, await getRateCents(c.env.DB), now).first<{ id: number }>();
+  return c.json(await getEntry(c.env.DB, row!.id), 201);
 });
-
-entries.get("/entries/open", async (c) => c.json(await getOpenEntry(c.env.DB)));
 
 entries.get("/entries/:id", async (c) => c.json(await getEntry(c.env.DB, id(c.req.param("id")))));
 
-entries.post("/entries/:id/clock-out", async (c) => {
-  const entryId = id(c.req.param("id"));
-  const e = await getEntry(c.env.DB, entryId);
-  if (e.end_at) fail(409, "already_clocked_out");
-  const b = await c.req.json<Record<string, unknown>>().catch(() => ({}));
-  const note = str(b, "note") ?? e.note;
-  let end = nowIso(c);
-  if (Date.parse(end) <= Date.parse(e.start_at)) end = new Date(Date.parse(e.start_at) + 60_000).toISOString();
-  await c.env.DB.prepare("UPDATE time_entries SET end_at = ?, note = ? WHERE id = ? AND end_at IS NULL").bind(end, note, entryId).run();
-  return c.json(await getEntry(c.env.DB, entryId));
-});
-
+/** A past check-in. The price defaults to the current one. */
 entries.post("/houses/:id/entries", async (c) => {
   const houseId = id(c.req.param("id"));
-  if (!(await getHouse(c.env.DB, houseId))) fail(404, "not_found");
+  await requireHouse(c.env.DB, houseId);
   const b = await body(c.req);
   const start = isoOrFail(b.start_at, "start_at");
-  const end = isoOrFail(b.end_at, "end_at");
-  checkOrder(start, end);
-  const row = await c.env.DB.prepare("INSERT INTO time_entries (house_id, start_at, end_at, note, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id")
-    .bind(houseId, start, end, str(b, "note") ?? "", nowIso(c)).first<{ id: number }>();
+  const amount = cents(b, "amount_cents", 0, MAX_EXPENSE_CENTS, "invalid_amount") ?? (await getRateCents(c.env.DB));
+  const row = await c.env.DB.prepare(
+    "INSERT INTO time_entries (house_id, start_at, end_at, note, amount_cents, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+  ).bind(houseId, start, start, str(b, "note") ?? "", amount, nowIso(c)).first<{ id: number }>();
   return c.json(await getEntry(c.env.DB, row!.id), 201);
 });
 
@@ -100,14 +88,9 @@ entries.patch("/entries/:id", async (c) => {
   const e = await getEntry(c.env.DB, entryId);
   const b = await body(c.req);
   const start = b.start_at !== undefined ? isoOrFail(b.start_at, "start_at") : e.start_at;
-  const end = b.end_at !== undefined ? (b.end_at === null ? null : isoOrFail(b.end_at, "end_at")) : e.end_at;
-  checkOrder(start, end);
-  if (end === null && e.end_at !== null) {
-    const open = await getOpenEntry(c.env.DB);
-    if (open) fail(409, "already_clocked_in", { entry_id: open.id, house_id: open.house_id, house_name: open.house_name });
-  }
-  await c.env.DB.prepare("UPDATE time_entries SET start_at = ?, end_at = ?, note = ? WHERE id = ?")
-    .bind(start, end, str(b, "note") ?? e.note, entryId).run();
+  const amount = cents(b, "amount_cents", 0, MAX_EXPENSE_CENTS, "invalid_amount") ?? e.amount_cents;
+  await c.env.DB.prepare("UPDATE time_entries SET start_at = ?, end_at = ?, note = ?, amount_cents = ? WHERE id = ?")
+    .bind(start, start, str(b, "note") ?? e.note, amount, entryId).run();
   return c.json(await getEntry(c.env.DB, entryId));
 });
 
@@ -125,29 +108,88 @@ entries.delete("/entries/:id", async (c) => {
 
 entries.get("/houses/:id/entries", async (c) => {
   const houseId = id(c.req.param("id"));
-  if (!(await getHouse(c.env.DB, houseId))) fail(404, "not_found");
+  await requireHouse(c.env.DB, houseId);
   const limit = Math.min(200, Math.max(1, Number(c.req.query("limit")) || 50));
   const before = c.req.query("before");
   const beforeIso = before ? isoOrFail(before, "before") : "9999";
-  const { results } = await c.env.DB.prepare("SELECT * FROM time_entries WHERE house_id = ? AND start_at < ? ORDER BY start_at DESC LIMIT ?")
-    .bind(houseId, beforeIso, limit).all<EntryRow>();
+  const db = c.env.DB;
+  const [rows, payments, expenses] = await db.batch([
+    db.prepare(`SELECT ${ENTRY_COLS} FROM time_entries WHERE house_id = ? AND start_at < ? ORDER BY start_at DESC, id DESC LIMIT ?`)
+      .bind(houseId, beforeIso, limit),
+    db.prepare("SELECT id, house_id, amount_cents, paid_at, note FROM payments WHERE house_id = ? ORDER BY paid_at DESC, id DESC").bind(houseId),
+    db.prepare(`SELECT ${EXPENSE_COLS} FROM expenses WHERE house_id = ? ORDER BY spent_at DESC, id DESC`).bind(houseId),
+  ]);
+  return c.json({
+    entries: await withPhotos(db, rows.results as EntryRow[]),
+    payments: payments.results as Payment[],
+    expenses: expenses.results as Expense[],
+    totals: await houseTotals(db, houseId, await getTimezone(db), nowIso(c)),
+  });
+});
 
-  const tz = await getTimezone(c.env.DB);
-  const today = utcToLocalDate(nowIso(c), tz);
-  const week = weekStart(today);
-  const month = monthStart(today);
-  const since = localToUtc(addDays(week < month ? week : month, -1), "00:00", tz);
-  const recent = await c.env.DB.prepare("SELECT start_at, end_at FROM time_entries WHERE house_id = ? AND end_at IS NOT NULL AND start_at >= ?")
-    .bind(houseId, since).all<{ start_at: string; end_at: string }>();
-  let week_minutes = 0;
-  let month_minutes = 0;
-  for (const r of recent.results) {
-    const d = utcToLocalDate(r.start_at, tz);
-    const m = minutes(r.start_at, r.end_at)!;
-    if (d >= week && d <= today) week_minutes += m;
-    if (d >= month && d <= today) month_minutes += m;
-  }
-  return c.json({ entries: await withPhotos(c.env.DB, results), totals: { week_minutes, month_minutes } });
+entries.post("/houses/:id/mark-paid", async (c) => {
+  const houseId = id(c.req.param("id"));
+  await requireHouse(c.env.DB, houseId);
+  const now = nowIso(c);
+  const { owed_cents } = await houseTotals(c.env.DB, houseId, await getTimezone(c.env.DB), now);
+  if (owed_cents <= 0) fail(400, "nothing_owed");
+  // Insert only if owed is still what we read, so a double-tap can't record two payments.
+  const p = await c.env.DB.prepare(
+    `INSERT INTO payments (house_id, amount_cents, paid_at, note)
+     SELECT ?, ?, ?, '' WHERE (
+       SELECT COALESCE(SUM(a), 0) FROM (
+         SELECT amount_cents AS a FROM time_entries WHERE house_id = ?1
+         UNION ALL SELECT amount_cents FROM expenses WHERE house_id = ?1
+         UNION ALL SELECT -amount_cents FROM payments WHERE house_id = ?1)) = ?2
+     RETURNING id, house_id, amount_cents, paid_at, note`,
+  ).bind(houseId, owed_cents, now).first<Payment>();
+  if (!p) fail(400, "nothing_owed");
+  return c.json(p, 201);
+});
+
+entries.delete("/payments/:id", async (c) => {
+  const r = await c.env.DB.prepare("DELETE FROM payments WHERE id = ?").bind(id(c.req.param("id"))).run();
+  if (!r.meta.changes) fail(404, "not_found");
+  return c.json({ ok: true });
+});
+
+function description(b: Record<string, unknown>, required: boolean): string | undefined {
+  const d = str(b, "description", 200);
+  if (d === undefined ? required : !d) fail(400, "description_required");
+  return d;
+}
+
+entries.post("/houses/:id/expenses", async (c) => {
+  const houseId = id(c.req.param("id"));
+  await requireHouse(c.env.DB, houseId);
+  const b = await body(c.req);
+  const desc = description(b, true)!;
+  const amount = cents(b, "amount_cents", 1, MAX_EXPENSE_CENTS, "invalid_amount");
+  if (amount === undefined) fail(400, "invalid_amount");
+  const now = nowIso(c);
+  const spent = b.spent_at !== undefined ? isoOrFail(b.spent_at, "spent_at") : now;
+  const row = await c.env.DB.prepare(
+    `INSERT INTO expenses (house_id, description, amount_cents, spent_at, created_at) VALUES (?, ?, ?, ?, ?) RETURNING ${EXPENSE_COLS}`,
+  ).bind(houseId, desc, amount, spent, now).first<Expense>();
+  return c.json(row, 201);
+});
+
+entries.patch("/expenses/:id", async (c) => {
+  const expenseId = id(c.req.param("id"));
+  const x = await getExpense(c.env.DB, expenseId);
+  const b = await body(c.req);
+  const desc = description(b, false) ?? x.description;
+  const amount = cents(b, "amount_cents", 1, MAX_EXPENSE_CENTS, "invalid_amount") ?? x.amount_cents;
+  const spent = b.spent_at !== undefined ? isoOrFail(b.spent_at, "spent_at") : x.spent_at;
+  await c.env.DB.prepare("UPDATE expenses SET description = ?, amount_cents = ?, spent_at = ? WHERE id = ?")
+    .bind(desc, amount, spent, expenseId).run();
+  return c.json(await getExpense(c.env.DB, expenseId));
+});
+
+entries.delete("/expenses/:id", async (c) => {
+  const r = await c.env.DB.prepare("DELETE FROM expenses WHERE id = ?").bind(id(c.req.param("id"))).run();
+  if (!r.meta.changes) fail(404, "not_found");
+  return c.json({ ok: true });
 });
 
 entries.post("/entries/:id/photos", async (c) => {

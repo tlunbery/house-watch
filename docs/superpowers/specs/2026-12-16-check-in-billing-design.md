@@ -16,9 +16,13 @@ so he can see what each homeowner owes without working it out. Approved by the u
 - Work log lists check-ins (date, time, amount, note, photos) and payments ("Paid $240 · Dec 20"), newest first.
 - "Add past visit" becomes "Add past check-in" (date, time, note; amount defaults to current price, editable).
 - Every check-in counts, including several on one day.
+- **Miscellaneous expenses** (added by user request, same day): on a house, "Add expense" with description, amount and date
+  (default today). Expenses are billed to the homeowner: they add to Owed, This month and All time, show in the work log
+  ("Expense · Light bulbs · $12"), can be edited/removed, and are cleared by Mark paid. (Claude's reading: reimbursable
+  costs he paid on the owner's behalf.)
 
 ## Non-goals
-Invoices, per-house prices, partial payments, payment methods, hours tracking.
+Receipt photos for expenses, invoices, per-house prices, partial payments, payment methods, hours tracking.
 
 ## Anti-goals
 - A total that silently changes when the price changes.

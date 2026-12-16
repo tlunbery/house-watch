@@ -14,7 +14,7 @@
 
 - Money is integer cents everywhere (API fields end in `_cents`). Display: `$30` for whole dollars, `$30.50` otherwise.
 - Default price 3000 cents; stored in `settings` key `rate_cents`. Each check-in stores the price at the time; changing the price never changes existing rows.
-- Owed = sum(check-in amounts) − sum(payments) for the house. This month = check-ins whose local start date is in the current local month (settings time zone). All time = sum of all check-ins.
+- Owed = sum(check-in amounts) + sum(expenses) − sum(payments) for the house. This month = check-ins + expenses whose local date is in the current local month (settings time zone). All time = all check-ins + all expenses.
 - All-houses totals include archived houses.
 - Mark paid with $0 (or less) owed → 400 `nothing_owed`.
 - Every check-in counts, several per day included. No clock-out, no open entries, no timer.
@@ -38,7 +38,7 @@
 - Test: `test/billing.test.ts`
 
 **Interfaces:**
-- Migration: `ALTER TABLE time_entries ADD COLUMN amount_cents INTEGER NOT NULL DEFAULT 0;` and `CREATE TABLE payments (id INTEGER PRIMARY KEY AUTOINCREMENT, house_id INTEGER NOT NULL REFERENCES houses(id), amount_cents INTEGER NOT NULL, paid_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');` plus index on `payments(house_id)`.
+- Migration: `ALTER TABLE time_entries ADD COLUMN amount_cents INTEGER NOT NULL DEFAULT 0;` and `CREATE TABLE payments (id INTEGER PRIMARY KEY AUTOINCREMENT, house_id INTEGER NOT NULL REFERENCES houses(id), amount_cents INTEGER NOT NULL, paid_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');` plus index on `payments(house_id)`; and `CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, house_id INTEGER NOT NULL REFERENCES houses(id), description TEXT NOT NULL, amount_cents INTEGER NOT NULL, spent_at TEXT NOT NULL, created_at TEXT NOT NULL);` with index on `expenses(house_id)`.
 - `src/money.ts`: `type Totals = { owed_cents: number; month_cents: number; all_time_cents: number }`; `houseTotals(db: D1Database, houseId: number | null, tz: string, nowIso: string): Promise<Totals>` (`null` = all houses).
 - `settings.ts`: `getRateCents(db): Promise<number>` (default 3000). `GET /api/settings` → `{ timezone, rate_cents }`; `PUT` accepts either field; `rate_cents` must be an integer 0–100000 else 400 `invalid_rate`.
 - Entry shape becomes `{ id, house_id, start_at, note, amount_cents, photos }` (drop `end_at` and `minutes` from responses).
@@ -49,6 +49,8 @@
   - `GET /api/houses/:id/entries` → `{ entries: Entry[], payments: Payment[], totals: Totals }` where `Payment = { id, house_id, amount_cents, paid_at, note }`; payments newest first (all of them).
   - `POST /api/houses/:id/mark-paid` → 201 Payment for the current owed amount; 400 `nothing_owed` if owed ≤ 0.
   - `DELETE /api/payments/:id` → `{ ok: true }`.
+  - `POST /api/houses/:id/expenses { description, amount_cents, spent_at? }` → 201 Expense (`spent_at` defaults to now; description required ≤200 chars; amount integer 1–10,000,000 else 400 `invalid_amount`). `PATCH /api/expenses/:id` (same fields), `DELETE /api/expenses/:id`.
+  - `GET /api/houses/:id/entries` also returns `expenses: Expense[]` (`{ id, house_id, description, amount_cents, spent_at }`, newest first).
   - `GET /api/today` adds `totals: Totals` (all houses) and each `houses[]` row gains `owed_cents`. Drop `open_entry`.
   - Remove: `/clock-in`, `/clock-out`, `/entries/open`.
 
@@ -70,6 +72,9 @@ it("this month uses local time", ...)
 it("past check-ins default to the current price; amount can be edited", ...)
 it("today view has all-houses totals and per-house owed, archived houses included in totals", ...)
 it("rejects a bad price", ...)                                   // rate_cents -1, 1.5, "x" → 400
+it("expenses add to owed, month and all-time, and are cleared by mark paid", ...)
+  // check-in 3000 + expense { description: "Light bulbs", amount_cents: 1250 } → owed 4250; mark-paid → payment 4250, owed 0
+it("expenses can be edited and removed; bad expenses are refused", ...)  // empty description / amount 0 → 400
 ```
 
 - [ ] **Step 2: Run `npx vitest run test/billing.test.ts`** — expected: FAIL (routes missing).
@@ -92,10 +97,11 @@ Screens:
 - **Today:** top card "All houses" with **Owed** and **This month**; house rows show `Owed $60` (or nothing when 0) beside the next item. Remove the running-timer banner.
 - **Entry form:** fields Date, Time, Amount ($, numeric with 2 decimals), note, photos. No end time.
 - **Settings:** "Price per check-in" field (dollars) saving `rate_cents`.
+- **Expenses:** "Add expense" button on the house page opens a sheet (What for?, Amount $, Date) → toast "Expense added · $12.50". Log rows `Expense · Light bulbs · $12.50` (tap to edit/remove in the same sheet).
 
 - [ ] **Step 1: Write failing `test/web-money.test.ts`** with the five `fmtMoney` cases above.
 - [ ] **Step 2: Run `npx vitest run test/web-money.test.ts`** — expected: FAIL.
-- [ ] **Step 3: Update e2e first** — replace clock steps with: check in → toast "Checked in · $30 added" → Owed `$30`; check in again → Owed `$60`; Undo → Owed `$30`; add past check-in → Owed `$60`, All time `$60`; Mark paid → Owed `$0`, log shows `Paid $60`; Today card shows All houses Owed `$0`, This month `$60`; Settings price → 45 → button reads `Check in · $45`.
+- [ ] **Step 3: Update e2e first** — replace clock steps with: check in → toast "Checked in · $30 added" → Owed `$30`; check in again → Owed `$60`; Undo → Owed `$30`; add past check-in → Owed `$60`, All time `$60`; Mark paid → Owed `$0`, log shows `Paid $60`; Today card shows All houses Owed `$0`, This month `$60`; Settings price → 45 → button reads `Check in · $45`; add expense "Light bulbs" $12.50 → Owed `$12.50` and log row `Expense · Light bulbs · $12.50`.
 - [ ] **Step 4: Implement `fmtMoney` and the screens.**
 - [ ] **Step 5: Run `npx vitest run && npm run -s typecheck && npm run e2e`** — expected: all PASS; screenshots refreshed.
 - [ ] **Step 6: Commit** `"Front end: check-in button, money totals, Mark paid, price setting"`.

@@ -63,26 +63,23 @@ export function errorMessage(err: unknown): string {
   const e = err as { body?: { error?: string }; status?: number; message?: string };
   const code = e?.body?.error;
   const known: Record<string, string> = {
-    end_before_start: "End time must be after start time",
     name_required: "Please enter a name",
     title_required: "Please enter what needs doing",
     not_an_image: "That file isn't a photo",
     too_large: "That photo is too big (10 MB max)",
     invalid_timezone: "Unknown time zone",
+    invalid_rate: "Enter a price between $0 and $1,000",
+    invalid_amount: "Enter an amount in dollars, like 12.50",
+    description_required: "Please say what the expense was for",
+    nothing_owed: "Nothing is owed right now",
+    house_archived: "This house is archived",
   };
   if (code && known[code]) return known[code];
   if (!navigator.onLine) return "You're offline. Try again when you have signal.";
   return "Something went wrong. Please try again.";
 }
 
-export function fmtMinutes(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "";
-  if (n < 1) return "under 1 m";
-  const hrs = Math.floor(n / 60);
-  const m = n % 60;
-  if (!hrs) return `${m} m`;
-  return m ? `${hrs} h ${m} m` : `${hrs} h`;
-}
+export { fmtMoney } from "./money";
 
 export function fmtTime(iso: string, tz: string): string {
   return new Date(iso).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });

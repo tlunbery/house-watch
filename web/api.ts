@@ -29,9 +29,13 @@ export type House = {
   access_notes: string; notes: string; archived: 0 | 1; created_at: string;
 };
 export type Entry = {
-  id: number; house_id: number; start_at: string; end_at: string | null; note: string;
-  minutes: number | null; photos: { id: number; url: string }[];
+  id: number; house_id: number; start_at: string; note: string; amount_cents: number;
+  photos: { id: number; url: string }[];
 };
+export type Payment = { id: number; house_id: number; amount_cents: number; paid_at: string; note: string };
+export type Expense = { id: number; house_id: number; description: string; amount_cents: number; spent_at: string };
+export type Totals = { owed_cents: number; month_cents: number; all_time_cents: number };
+export type Settings = { timezone: string; rate_cents: number };
 export type Occ = {
   id: number | null; task_id: number; house_id: number; house_name: string; title: string;
   due_date: string; due_at: string; done_at: string | null; overdue: boolean; projected: boolean;
@@ -42,8 +46,8 @@ export type Task = {
   remind: "none" | "at" | "1h" | "morning" | "day_before"; active: 0 | 1;
 };
 export type Today = {
-  open_entry: (Entry & { house_name: string }) | null;
-  overdue: Occ[]; today: Occ[]; houses: { house: House; next: Occ | null }[];
+  totals: Totals;
+  overdue: Occ[]; today: Occ[]; houses: { house: House; next: Occ | null; owed_cents: number }[];
 };
 
 let tzCache: string | null = null;

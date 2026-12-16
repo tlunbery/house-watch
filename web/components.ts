@@ -37,6 +37,3 @@ export function occRow(o: Occ, tz: string, opts: { showHouse?: boolean; onChange
     doneBtn ?? h("span", { class: "row-chev" }, icon("chevron", 18)));
 }
 
-export function elapsed(startIso: string): number {
-  return Math.max(0, Math.round((Date.now() - Date.parse(startIso)) / 60_000));
-}

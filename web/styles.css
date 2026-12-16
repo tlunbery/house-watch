@@ -75,19 +75,14 @@ main { padding: 0 16px; max-width: 640px; margin: 0 auto; }
 .btn.small { min-height: 40px; padding: 0 14px; font-size: 15px; }
 .btn:disabled { opacity: .5; }
 .btn-row { display: flex; gap: 10px; margin-top: 12px; }
-.btn-row > * { flex: 1; }
+.btn-row > * { flex: 1; white-space: nowrap; padding-left: 12px; padding-right: 12px; }
 .done-btn {
   width: 44px; height: 44px; border-radius: 22px; border: 2px solid var(--accent); background: transparent;
   color: var(--accent); display: inline-flex; align-items: center; justify-content: center; flex: none; cursor: pointer;
 }
 .done-btn.overdue { border-color: var(--danger); color: var(--danger); }
 .clock-btn { min-height: 64px; font-size: 20px; border-radius: 16px; width: 100%; }
-.clock-btn.out { background: var(--danger); border-color: var(--danger); color: #fff; }
 
-/* timer banner */
-.timer { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); margin: 8px 0 4px; }
-.timer .row-main { color: inherit; }
-.timer .btn { background: var(--accent-ink); color: var(--accent); border: 0; }
 
 /* house detail */
 .info-line { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; color: inherit; }
@@ -174,3 +169,10 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .steps li { margin: 6px 0; }
 .muted { color: var(--muted); }
 .spacer { height: 12px; }
+
+/* money */
+.totals .stat-value { font-variant-numeric: tabular-nums; }
+.owed-tag { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.paid-row .row-title { color: var(--muted); }
+button.row.expense-row { width: 100%; background: none; border-width: 1px 0 0; border-style: solid; border-color: var(--line); text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.list > button.row.expense-row:first-child { border-top: 0; }

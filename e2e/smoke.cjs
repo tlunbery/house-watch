@@ -18,6 +18,17 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(SHOTS, name) });
 }
 
+async function stat(page, label) {
+  return (await page.locator(".stat", { has: page.locator(".stat-label", { hasText: new RegExp("^" + label + "$") }) }).locator(".stat-value").textContent()).trim();
+}
+
+async function waitStat(page, label, want) {
+  await page.waitForFunction(([l, w]) => [...document.querySelectorAll(".stat")].some((s) =>
+    s.querySelector(".stat-label")?.textContent === l && s.querySelector(".stat-value")?.textContent === w), [label, want], { timeout: 8000 })
+    .catch(() => {});
+  return stat(page, label);
+}
+
 function assert(cond, msg) {
   if (!cond) throw new Error("Assertion failed: " + msg);
   console.log("  ✓ " + msg);
@@ -81,43 +92,29 @@ async function main() {
     await page.getByRole("heading", { name: "Smith Cottage" }).waitFor();
     assert(await page.getByText("Key under the blue pot").isVisible(), "access notes shown on the house page");
 
-    console.log("Clock in and out");
-    await page.getByRole("button", { name: "Clock in" }).click();
-    await page.getByRole("button", { name: /Clock out/ }).waitFor();
-    assert(true, "clock-in switches the button to clock-out");
-    await page.getByRole("button", { name: /Clock out/ }).click();
-    await page.getByLabel("What did you do?").fill("Watered plants, brought in mail");
-    await page.getByRole("button", { name: "Clock out", exact: true }).click();
-    await page.locator(".note", { hasText: "Watered plants, brought in mail" }).waitFor();
-    assert(await page.getByRole("button", { name: "Clock in" }).isVisible(), "clocked out, work note in the log");
+    console.log("Check in, undo, past check-in, mark paid");
+    page.on("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Check in · $30" }).click();
+    await page.getByText("Checked in · $30 added").waitFor();
+    assert(await waitStat(page, "Owed", "$30") === "$30", "check-in adds $30 to Owed");
+    await page.locator(".toast").waitFor({ state: "detached", timeout: 8000 });
+    await page.getByRole("button", { name: "Check in · $30" }).click();
+    await page.getByText("Checked in · $30 added").waitFor();
+    assert(await waitStat(page, "Owed", "$60") === "$60", "a second check-in the same day counts too");
+    await page.getByRole("button", { name: "Undo" }).click();
+    assert(await waitStat(page, "Owed", "$30") === "$30", "Undo removes exactly one check-in");
 
-    console.log("Add a past visit");
-    await page.getByRole("link", { name: "Add past visit" }).click();
-    await page.getByLabel("Start", { exact: true }).fill("10:00");
-    await page.getByLabel("End", { exact: true }).fill("09:00");
-    await page.getByRole("button", { name: "Save" }).click();
-    await page.getByText("End time must be after start time").waitFor();
-    assert(true, "end-before-start shows a clear error");
-    await page.getByLabel("End", { exact: true }).fill("11:30");
+    await page.getByRole("link", { name: "Add past check-in" }).click();
+    await page.getByLabel("Time", { exact: true }).fill("08:00");
     await page.getByLabel("What did you do?").fill("Fixed gutter");
     await page.getByRole("button", { name: "Save" }).click();
     await page.locator(".note", { hasText: "Fixed gutter" }).waitFor();
-    assert(await page.getByText("1 h 30 m").first().isVisible(), "past visit logged with its duration");
+    assert(await waitStat(page, "Owed", "$60") === "$60" && await stat(page, "All time") === "$60", "past check-in adds to Owed and All time");
 
-    console.log("Overnight visit can be added and edited");
-    await page.getByRole("link", { name: "Add past visit" }).click();
-    await page.getByLabel("Date", { exact: true }).fill("2026-12-10");
-    await page.getByLabel("Start", { exact: true }).fill("22:00");
-    await page.getByLabel("End date").fill("2026-12-11");
-    await page.getByLabel("End", { exact: true }).fill("01:00");
-    await page.getByLabel("What did you do?").fill("Overnight check");
-    await page.getByRole("button", { name: "Save" }).click();
-    await page.locator(".note", { hasText: "Overnight check" }).waitFor();
-    await page.locator("a.row", { hasText: "Overnight check" }).click();
-    await page.getByLabel("What did you do?").fill("Overnight check, all quiet");
-    await page.getByRole("button", { name: "Save" }).click();
-    await page.locator(".note", { hasText: "Overnight check, all quiet" }).waitFor();
-    assert(await page.locator("a.row", { hasText: "all quiet" }).getByText("3 h", { exact: true }).isVisible(), "overnight visit (3 h) saves and re-saves after editing");
+    await page.getByRole("button", { name: "Mark paid" }).click();
+    assert(await waitStat(page, "Owed", "$0") === "$0", "Mark paid zeroes Owed");
+    assert(await page.getByText(/^Paid \$60 · /).isVisible(), "work log shows the payment");
+    assert(await stat(page, "This month") === "$60", "This month keeps paid check-ins");
 
     console.log("Add reminders");
     await page.getByRole("link", { name: "Add a reminder or job" }).click();
@@ -138,6 +135,7 @@ async function main() {
 
     console.log("Home and done");
     await page.getByRole("link", { name: "Today" }).click();
+    await page.locator("h1.page-title", { hasText: "Today" }).waitFor();
     await page.getByRole("button", { name: 'Mark "Water the ferns" done' }).waitFor();
     await shot(page, "home.png");
     await page.getByRole("button", { name: 'Mark "Water the ferns" done' }).click();
@@ -154,11 +152,34 @@ async function main() {
     await page.locator(".row-title", { hasText: "Check mail" }).first().waitFor();
     assert((await page.locator(".row-title", { hasText: "Check mail" }).count()) >= 4, "agenda lists upcoming Mon/Thu checks");
 
+    console.log("Today totals");
+    await page.getByRole("link", { name: "Today" }).click();
+    await page.getByText("All houses").waitFor();
+    assert(await waitStat(page, "Owed", "$0") === "$0" && await stat(page, "This month") === "$60", "Today shows all-houses Owed $0 and This month $60");
+
     console.log("Settings");
     await page.getByRole("link", { name: "Settings" }).click();
     await page.getByText("Notifications").first().waitFor();
+    await page.getByLabel("Price per check-in").fill("45");
+    await page.getByRole("button", { name: "Save price" }).click();
+    await page.getByText("Price saved · $45").waitFor();
     await shot(page, "settings.png");
-    assert(true, "settings page renders");
+    assert(true, "price saved");
+
+    console.log("Price and expenses on the house page");
+    await page.getByRole("link", { name: "Houses", exact: true }).click();
+    await page.getByRole("link", { name: /Smith Cottage/ }).click();
+    await page.getByRole("button", { name: "Check in · $45" }).waitFor();
+    assert(true, "check-in button shows the new price");
+    await page.getByRole("button", { name: "Add expense" }).click();
+    await page.getByLabel("What for?").fill("Light bulbs");
+    await page.getByLabel("Amount ($)").fill("12.50");
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await page.getByText("Expense added · $12.50").waitFor();
+    assert(await waitStat(page, "Owed", "$12.50") === "$12.50", "expense adds to Owed");
+    assert(await page.getByText("Expense · Light bulbs · $12.50").isVisible(), "work log shows the expense");
+    await shot(page, "house.png");
+    if (process.env.E2E_FULLPAGE) await page.screenshot({ path: process.env.E2E_FULLPAGE, fullPage: true });
 
     console.log("Reminder cron runs without errors");
     const r = await fetch(BASE + "/__scheduled?cron=*+*+*+*+*");

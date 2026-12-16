@@ -1,11 +1,30 @@
-import { api, setTimezoneCache, timezone } from "../api";
+import { api, setTimezoneCache, type Settings } from "../api";
+import { centsToInput, fmtMoney, parseDollars } from "../money";
 import { currentSubscription, disablePush, enablePush, pushSupport } from "../push-client";
 import { go } from "../router";
 import { errorMessage, field, h, header, icon, toast } from "../ui";
 
 export default async function settings(root: HTMLElement) {
-  const tz = await timezone();
+  const current = await api<Settings>("/api/settings");
+  const tz = current.timezone;
+  setTimezoneCache(tz);
   const main = h("main");
+
+  // --- price ---
+  const price = h("input", { type: "text", inputmode: "decimal", value: centsToInput(current.rate_cents) });
+  const priceErr = h("p", { class: "error", role: "alert" });
+  main.append(h("h2", { class: "section-title" }, "Billing"),
+    h("form", { class: "card card-pad form", onsubmit: async (e: Event) => {
+      e.preventDefault();
+      priceErr.textContent = "";
+      const cents = parseDollars(price.value);
+      if (cents === null || cents > 100_000) { priceErr.textContent = "Enter a price between $0 and $1,000"; return; }
+      try {
+        await api("/api/settings", { method: "PUT", json: { rate_cents: cents } });
+        toast(`Price saved · ${fmtMoney(cents)}`);
+      } catch (e2) { priceErr.textContent = errorMessage(e2); }
+    } }, field("Price per check-in", price, "Changing it doesn't change past check-ins."), priceErr,
+      h("button", { class: "btn block", type: "submit" }, "Save price")));
 
   // --- notifications ---
   const notif = h("div", { class: "card card-pad" });

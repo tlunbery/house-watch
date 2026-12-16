@@ -1,8 +1,8 @@
 import { api, timezone, type Today } from "../api";
-import { elapsed, occRow } from "../components";
+import { occRow } from "../components";
 import { rerender } from "../main";
-import { fmtDate, fmtMinutes, h, icon } from "../ui";
-import { clockOutSheet } from "./house";
+import { fmtDate, fmtMoney, h, icon } from "../ui";
+import { stat } from "./house";
 
 export default async function home(root: HTMLElement) {
   const [data, tz] = await Promise.all([api<Today>("/api/today"), timezone()]);
@@ -14,19 +14,9 @@ export default async function home(root: HTMLElement) {
     h("p", { class: "page-sub" }, fmtDate(new Date().toISOString(), tz, { weekday: "long", month: "long", day: "numeric" })),
   );
 
-  const open = data.open_entry;
-  if (open) {
-    const time = h("div", { class: "row-sub", style: "color:inherit;opacity:.85" }, fmtMinutes(elapsed(open.start_at)) || "Just started");
-    const timer = h("div", { class: "timer" },
-      icon("clock", 26),
-      h("a", { class: "row-main", href: `#/house/${open.house_id}`, style: "color:inherit" },
-        h("div", { class: "row-title" }, `Clocked in at ${open.house_name}`), time),
-      h("button", { class: "btn small", onclick: () => clockOutSheet(open, refresh) }, "Clock out"));
-    const tick = setInterval(() => {
-      if (!timer.isConnected) return clearInterval(tick);
-      time.textContent = fmtMinutes(elapsed(open.start_at)) || "Just started";
-    }, 30_000);
-    main.append(timer);
+  if (data.houses.length || data.totals.all_time_cents) {
+    main.append(h("h2", { class: "section-title" }, "All houses"),
+      h("div", { class: "totals", style: "margin-top:0" }, stat("Owed", data.totals.owed_cents), stat("This month", data.totals.month_cents)));
   }
 
   if (data.overdue.length) {
@@ -47,11 +37,12 @@ export default async function home(root: HTMLElement) {
       h("div", { class: "spacer" }),
       h("a", { class: "btn primary", href: "#/house/new" }, icon("plus", 20), "Add a house"))));
   } else {
-    main.append(h("div", { class: "card list" }, data.houses.map(({ house, next }) =>
+    main.append(h("div", { class: "card list" }, data.houses.map(({ house, next, owed_cents }) =>
       h("a", { class: "row" + (next?.overdue ? " overdue" : ""), href: `#/house/${house.id}` },
         h("div", { class: "row-main" },
           h("div", { class: "row-title" }, house.name),
           h("div", { class: "row-sub" }, next ? `${next.overdue ? "Overdue: " : "Next: "}${next.title} · ${fmtDate(next.due_date, tz)}` : "Nothing scheduled")),
+        owed_cents > 0 && h("span", { class: "owed-tag" }, `Owed ${fmtMoney(owed_cents)}`),
         h("span", { class: "row-chev" }, icon("chevron", 18))))));
   }
 

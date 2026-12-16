@@ -3,8 +3,10 @@
 A private web app for a house-sitter / handyman, made for the iPhone:
 
 - **Houses** — address (opens Maps), owner's phone (tap to call), access notes (gate code, key, alarm) and notes.
-- **Clock in / clock out** — one big button per house; on clock-out, note what you did and add photos.
-- **Work log** — every visit per house, with hours this week and this month. Past visits can be added or fixed.
+- **Check in** — one big button per house; each check-in adds the visit price ($30 by default, changeable in Settings).
+- **Money** — per house: Owed, This month and All time, plus a running total across all houses on the Today screen.
+  **Mark paid** when the owner pays; **Add expense** for things bought for the house (light bulbs, salt) so they're billed too.
+- **Work log** — every check-in, payment and expense per house. Past check-ins can be added or fixed, with notes and photos.
 - **Calendar** — one-off or repeating jobs (every N days, weekly on chosen days, monthly), month view and a 14-day list.
 - **Reminders** — phone notifications at the time, 1 hour before, the morning of (8 AM) or the day before (6 PM). Anything overdue stays red on the Today screen until it's marked done.
 

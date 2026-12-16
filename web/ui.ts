@@ -77,6 +77,7 @@ export function errorMessage(err: unknown): string {
 
 export function fmtMinutes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
+  if (n < 1) return "under 1 m";
   const hrs = Math.floor(n / 60);
   const m = n % 60;
   if (!hrs) return `${m} m`;
@@ -128,7 +129,14 @@ export function header(title: string, opts: { back?: string; action?: HTMLElemen
 }
 
 export function field(label: string, input: HTMLElement, hint?: string): HTMLElement {
-  return h("label", { class: "field" }, h("span", { class: "field-label" }, label), input, hint && h("span", { class: "field-hint" }, hint));
+  // Only wrap single form controls in <label>; a group of buttons inside a label would
+  // all be named after the label (the first button "steals" it).
+  const isControl = input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement;
+  if (isControl) return h("label", { class: "field" }, h("span", { class: "field-label" }, label), input, hint && h("span", { class: "field-hint" }, hint));
+  const labelId = "f" + Math.random().toString(36).slice(2, 9);
+  if (!input.getAttribute("aria-label")) input.setAttribute("aria-labelledby", labelId);
+  return h("div", { class: "field", role: "group", "aria-labelledby": labelId },
+    h("span", { class: "field-label", id: labelId }, label), input, hint && h("span", { class: "field-hint" }, hint));
 }
 
 export function sheet(content: HTMLElement): { el: HTMLElement; close: () => void } {

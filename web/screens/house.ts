@@ -88,8 +88,8 @@ export default async function house(root: HTMLElement, params: Record<string, st
 
   // --- totals ---
   main.append(h("div", { class: "totals" },
-    h("div", { class: "stat" }, h("div", { class: "stat-label" }, "This week"), h("div", { class: "stat-value" }, fmtMinutes(log.totals.week_minutes) || "0 h")),
-    h("div", { class: "stat" }, h("div", { class: "stat-label" }, "This month"), h("div", { class: "stat-value" }, fmtMinutes(log.totals.month_minutes) || "0 h"))));
+    h("div", { class: "stat" }, h("div", { class: "stat-label" }, "This week"), h("div", { class: "stat-value" }, log.totals.week_minutes ? fmtMinutes(log.totals.week_minutes) : "0 h")),
+    h("div", { class: "stat" }, h("div", { class: "stat-label" }, "This month"), h("div", { class: "stat-value" }, log.totals.month_minutes ? fmtMinutes(log.totals.month_minutes) : "0 h"))));
 
   // --- upcoming ---
   const mine = cal.filter((o) => o.house_id === hid && !o.done_at).slice(0, 5);

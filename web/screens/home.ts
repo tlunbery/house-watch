@@ -34,7 +34,7 @@ export default async function home(root: HTMLElement) {
       h("div", { class: "card list" }, data.overdue.map((o) => occRow(o, tz, { onChange: refresh }))));
   }
 
-  main.append(h("h2", { class: "section-title" }, "Today"));
+  main.append(h("h2", { class: "section-title" }, "Due today"));
   main.append(data.today.length
     ? h("div", { class: "card list" }, data.today.map((o) => occRow(o, tz, { onChange: refresh })))
     : h("div", { class: "card" }, h("div", { class: "empty" }, data.houses.length ? "Nothing due today." : "")));

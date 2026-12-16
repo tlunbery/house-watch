@@ -30,8 +30,8 @@ async function render() {
   try {
     await screen(root, r.params);
   } catch (err) {
+    if ((err as { status?: number }).status === 401) return; // api() already sent us to #/login
     console.error(err);
-    if ((err as { status?: number }).status === 401) return;
     root.replaceChildren(h("main", null, h("div", { class: "empty" }, h("strong", null, "Couldn't load this page"), "Check your connection and try again."),
       h("button", { class: "btn block", onclick: render }, "Retry")));
   }

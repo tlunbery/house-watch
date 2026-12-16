@@ -70,7 +70,7 @@ export default async function settings(root: HTMLElement) {
   main.append(h("h2", { class: "section-title" }, "Account"),
     h("div", { class: "card list" },
       h("a", { class: "row", href: "#/houses?archived=1" }, h("div", { class: "row-main row-title" }, "Archived houses"), icon("chevron", 18)),
-      h("button", { class: "row", style: "width:100%;border:0;background:none;text-align:left;cursor:pointer;color:var(--danger)", onclick: async () => {
+      h("button", { class: "row", style: "width:100%;border-width:1px 0 0;border-style:solid;border-color:var(--line);background:none;text-align:left;cursor:pointer;color:var(--danger)", onclick: async () => {
         await api("/api/logout", { method: "POST" }).catch(() => {});
         go("#/login");
       } }, h("div", { class: "row-main row-title" }, "Sign out"))));

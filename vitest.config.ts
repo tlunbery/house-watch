@@ -1,5 +1,7 @@
 import { defineConfig } from "vitest/config";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+// @ts-ignore plain JS helper
+import { embedAssets } from "./scripts/embed-assets.mjs";
 
 /** Fresh VAPID key pair (base64url public point + private scalar) so push tests encrypt for real. */
 async function testVapid() {
@@ -10,6 +12,7 @@ async function testVapid() {
 }
 
 export default defineConfig(async () => {
+  embedAssets(); // the Worker imports the generated file
   const migrations = await readD1Migrations("./migrations");
   const vapid = await testVapid();
   return {

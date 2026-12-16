@@ -7,6 +7,8 @@ import settings from "./routes/settings";
 import entries from "./routes/entries";
 import tasks from "./routes/tasks";
 import push from "./push";
+import { serveStatic } from "./static";
+import { STATIC } from "./static-assets.gen";
 
 export const app = new Hono<AppEnv>();
 
@@ -18,7 +20,10 @@ app.route("/api", entries);
 app.route("/api", tasks);
 app.route("/api/push", push);
 
-app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "not_found" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
+app.notFound((c) => {
+  if (c.req.path.startsWith("/api/")) return c.json({ error: "not_found" }, 404);
+  return serveStatic(STATIC, c.req.path) ?? c.text("Front end not built. Run npm run build.", 404);
+});
 app.onError((err, c) => {
   if (err instanceof HTTPException) return err.getResponse();
   console.error(err);

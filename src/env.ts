@@ -1,7 +1,6 @@
 export type Env = {
   DB: D1Database;
   PHOTOS: R2Bucket;
-  ASSETS: Fetcher;
   APP_PASSWORD: string;
   SESSION_SECRET: string;
   VAPID_PUBLIC_KEY: string;

@@ -5,6 +5,7 @@ import auth, { requireSession } from "./auth";
 import houses from "./routes/houses";
 import settings from "./routes/settings";
 import entries from "./routes/entries";
+import tasks from "./routes/tasks";
 
 export const app = new Hono<AppEnv>();
 
@@ -13,6 +14,7 @@ app.route("/api", auth);
 app.route("/api/houses", houses);
 app.route("/api/settings", settings);
 app.route("/api", entries);
+app.route("/api", tasks);
 
 app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "not_found" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
 app.onError((err, c) => {

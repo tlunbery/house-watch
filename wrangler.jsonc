@@ -10,7 +10,7 @@
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "house-watch", "database_id": "REPLACE_WITH_YOUR_D1_ID", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "house-watch", "database_id": "400a5574-c68b-4942-9cc0-5b6f4b01bfd7", "migrations_dir": "migrations" }
   ],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "house-watch-photos" }],
   "triggers": { "crons": ["* * * * *"] }

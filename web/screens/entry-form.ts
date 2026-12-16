@@ -37,11 +37,7 @@ export default async function entryForm(root: HTMLElement, params: Record<string
     err.textContent = "";
     const startIso = localInputToIso(date.value, t1.value, tz);
     let endIso: string | null = null;
-    if (t2.value) {
-      endIso = localInputToIso(date.value, t2.value, tz);
-      // An end time earlier than the start means the visit ran past midnight.
-      if (endIso <= startIso) endIso = new Date(Date.parse(localInputToIso(date.value, t2.value, tz)) + 864e5).toISOString();
-    }
+    if (t2.value) endIso = localInputToIso(date.value, t2.value, tz);
     save.disabled = true;
     try {
       const saved = entry

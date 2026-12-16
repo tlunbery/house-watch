@@ -6,7 +6,8 @@
     "test": "vitest run",
     "build": "vite build",
     "dev": "vite build && wrangler dev",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy",
+    "typecheck": "bash scripts/typecheck.sh"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",

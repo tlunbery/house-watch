@@ -57,5 +57,6 @@ async function boot() {
   for (const m of mods) if (m?.default) register(m.default);
   render();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(console.error);
+  if (route(location.hash).name !== "login") import("./push-client").then((m) => m.syncSubscription()).catch(() => {});
 }
 boot();

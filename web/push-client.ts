@@ -43,3 +43,13 @@ export async function disablePush(): Promise<void> {
   await api("/api/push/unsubscribe", { method: "POST", json: { endpoint: sub.endpoint } }).catch(() => {});
   await sub.unsubscribe();
 }
+
+/**
+ * On every launch, re-send this device's subscription to the server (an idempotent upsert),
+ * so reminders keep arriving even if the server dropped it or iOS rotated the endpoint.
+ */
+export async function syncSubscription(): Promise<void> {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const sub = await currentSubscription().catch(() => null);
+  if (sub) await api("/api/push/subscribe", { method: "POST", json: sub.toJSON() }).catch(() => {});
+}

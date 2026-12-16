@@ -14,6 +14,13 @@ export default async function entryForm(root: HTMLElement, params: Record<string
   const start = entry ? isoToLocalInput(entry.start_at, tz) : { date: localToday(tz), time: "09:00" };
   const end = entry?.end_at ? isoToLocalInput(entry.end_at, tz) : { date: start.date, time: entry ? "" : "10:00" };
   const date = h("input", { type: "date", value: start.date, required: true });
+  const endDate = h("input", { type: "date", value: end.date, required: true });
+  // The end date follows the start date unless he changes it (overnight stays).
+  let lastStart = start.date;
+  date.addEventListener("change", () => {
+    if (endDate.value === lastStart) endDate.value = date.value;
+    lastStart = date.value;
+  });
   const t1 = h("input", { type: "time", value: start.time, required: true });
   const t2 = h("input", { type: "time", value: end.time, required: !!entry?.end_at || !entry });
   const note = h("textarea", { placeholder: "What did you do?" });
@@ -37,7 +44,7 @@ export default async function entryForm(root: HTMLElement, params: Record<string
     err.textContent = "";
     const startIso = localInputToIso(date.value, t1.value, tz);
     let endIso: string | null = null;
-    if (t2.value) endIso = localInputToIso(date.value, t2.value, tz);
+    if (t2.value) endIso = localInputToIso(endDate.value || date.value, t2.value, tz);
     save.disabled = true;
     try {
       const saved = entry
@@ -51,8 +58,8 @@ export default async function entryForm(root: HTMLElement, params: Record<string
       save.disabled = false;
     }
   } },
-    field("Date", date),
-    h("div", { class: "two" }, field("Start", t1), field("End", t2, entry && !entry.end_at ? "Leave empty while still clocked in" : undefined)),
+    h("div", { class: "two" }, field("Date", date), field("Start", t1)),
+    h("div", { class: "two" }, field("End date", endDate), field("End", t2, entry && !entry.end_at ? "Leave empty while still clocked in" : undefined)),
     field("What did you do?", note),
     photos.childElementCount ? field("Photos", photos) : null,
     field("Add photos", files),

@@ -108,3 +108,17 @@ it("gets a single entry", async () => {
   expect(await apiJson(`/api/entries/${e.id}`)).toMatchObject({ id: e.id, note: "one", minutes: 60, photos: [] });
   expect((await api("/api/entries/999999")).status).toBe(404);
 });
+
+it("never reuses a deleted photo's id (phones cache photos by URL)", async () => {
+  const h = await newHouse();
+  const e = await apiJson(`/api/houses/${h.id}/entries`, { method: "POST", json: { start_at: "2026-12-16T14:00:00Z", end_at: "2026-12-16T15:00:00Z" } });
+  const up = async () => {
+    const fd = new FormData();
+    fd.append("file", new File([PNG], "a.png", { type: "image/png" }));
+    return (await api(`/api/entries/${e.id}/photos`, { method: "POST", body: fd })).json<any>();
+  };
+  const p1 = await up();
+  await api(p1.url, { method: "DELETE" });
+  const p2 = await up();
+  expect(p2.id).not.toBe(p1.id);
+});

@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { body, fail } from "../http";
 import { isValidTimeZone } from "../time";
+import { nowIso } from "../clock";
+import { recomputeOpen } from "./tasks";
 
 export const DEFAULT_TZ = "America/New_York";
 
@@ -20,6 +22,7 @@ settings.put("/", async (c) => {
   if (typeof tz !== "string" || !tz || !isValidTimeZone(tz)) fail(400, "invalid_timezone");
   await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('timezone', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
     .bind(tz).run();
+  await recomputeOpen(c.env.DB, tz, nowIso(c));
   return c.json({ timezone: tz });
 });
 

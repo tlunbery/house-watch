@@ -93,16 +93,31 @@ async function main() {
 
     console.log("Add a past visit");
     await page.getByRole("link", { name: "Add past visit" }).click();
-    await page.getByLabel("Start").fill("10:00");
-    await page.getByLabel("End").fill("09:00");
+    await page.getByLabel("Start", { exact: true }).fill("10:00");
+    await page.getByLabel("End", { exact: true }).fill("09:00");
     await page.getByRole("button", { name: "Save" }).click();
     await page.getByText("End time must be after start time").waitFor();
     assert(true, "end-before-start shows a clear error");
-    await page.getByLabel("End").fill("11:30");
+    await page.getByLabel("End", { exact: true }).fill("11:30");
     await page.getByLabel("What did you do?").fill("Fixed gutter");
     await page.getByRole("button", { name: "Save" }).click();
     await page.locator(".note", { hasText: "Fixed gutter" }).waitFor();
     assert(await page.getByText("1 h 30 m").first().isVisible(), "past visit logged with its duration");
+
+    console.log("Overnight visit can be added and edited");
+    await page.getByRole("link", { name: "Add past visit" }).click();
+    await page.getByLabel("Date", { exact: true }).fill("2026-12-10");
+    await page.getByLabel("Start", { exact: true }).fill("22:00");
+    await page.getByLabel("End date").fill("2026-12-11");
+    await page.getByLabel("End", { exact: true }).fill("01:00");
+    await page.getByLabel("What did you do?").fill("Overnight check");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.locator(".note", { hasText: "Overnight check" }).waitFor();
+    await page.locator("a.row", { hasText: "Overnight check" }).click();
+    await page.getByLabel("What did you do?").fill("Overnight check, all quiet");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.locator(".note", { hasText: "Overnight check, all quiet" }).waitFor();
+    assert(await page.locator("a.row", { hasText: "all quiet" }).getByText("3 h", { exact: true }).isVisible(), "overnight visit (3 h) saves and re-saves after editing");
 
     console.log("Add reminders");
     await page.getByRole("link", { name: "Add a reminder or job" }).click();

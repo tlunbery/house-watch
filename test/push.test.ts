@@ -27,6 +27,7 @@ beforeEach(async () => {
   });
   await env.DB.prepare("DELETE FROM push_subscriptions").run();
   await env.DB.prepare("DELETE FROM occurrences").run();
+  await env.DB.prepare("DELETE FROM tasks").run();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -96,4 +97,33 @@ it("unsubscribes and sends a test push", async () => {
 
 it("rejects malformed subscriptions", async () => {
   expect((await api("/api/push/subscribe", { method: "POST", json: { endpoint: "http://x", keys: {} } })).status).toBe(400);
+});
+
+it("rolls a missed repeating series forward and reminds about today's job", async () => {
+  await subscribe("https://web.push.apple.com/a");
+  const h = await apiJson("/api/houses", { method: "POST", json: { name: "Roll House" } });
+  await apiJson("/api/tasks", { method: "POST", now: "2026-12-14T12:00:00.000Z", json: { house_id: h.id, title: "Daily", start_date: "2026-12-14", time_of_day: "09:00", repeat_kind: "days", remind: "at" } });
+  await sendReminders(env, "2026-12-14T15:00:00.000Z"); // Monday's reminder
+  calls = [];
+  // Never ticked. Wednesday 09:00 local passes:
+  expect(await sendReminders(env, "2026-12-16T14:30:00.000Z")).toEqual({ sent: 1, removed: 0 });
+  const open = await env.DB.prepare("SELECT due_date FROM occurrences o JOIN tasks t ON t.id = o.task_id WHERE t.title = 'Daily' AND o.done_at IS NULL ORDER BY due_date").all<any>();
+  expect(open.results.map((r: any) => r.due_date)).toEqual(["2026-12-14", "2026-12-16"]);
+});
+
+it("retries a reminder when delivery fails for a temporary reason", async () => {
+  await subscribe("https://web.push.apple.com/a");
+  await dueReminder();
+  statusFor = () => 503;
+  expect(await sendReminders(env, NOW)).toEqual({ sent: 0, removed: 0 });
+  statusFor = () => 201;
+  expect(await sendReminders(env, "2026-12-16T15:01:00.000Z")).toEqual({ sent: 1, removed: 0 });
+});
+
+it("gives each reminder its own notification tag", async () => {
+  const { buildNotice } = await import("../src/push");
+  const a = buildNotice({ id: 1, due_at: NOW, due_date: "2026-12-16", title: "A", house_id: 5, house_name: "H" }, NOW, "America/New_York");
+  const b = buildNotice({ id: 2, due_at: NOW, due_date: "2026-12-16", title: "B", house_id: 5, house_name: "H" }, NOW, "America/New_York");
+  expect(a.tag).not.toBe(b.tag);
+  expect(a.url).toBe("/#/house/5");
 });

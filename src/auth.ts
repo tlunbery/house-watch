@@ -1,8 +1,11 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import type { AppEnv } from "./env";
+import { nowIso } from "./clock";
 
 const COOKIE = "hw_session";
+const MAX_FAILURES = 10;
+const LOCK_WINDOW_MS = 15 * 60 * 1000;
 const YEAR_S = 365 * 24 * 60 * 60;
 const enc = new TextEncoder();
 
@@ -58,11 +61,21 @@ export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
 const auth = new Hono<AppEnv>();
 
 auth.post("/login", async (c) => {
+  const now = nowIso(c);
+  const since = new Date(Date.parse(now) - LOCK_WINDOW_MS).toISOString();
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM login_failures WHERE at > ? AND at <= ?").bind(since, now).first<{ n: number }>();
+  if ((recent?.n ?? 0) >= MAX_FAILURES) return c.json({ error: "too_many_attempts" }, 429);
+
   const body = await c.req.json<{ password?: unknown }>().catch(() => ({}) as { password?: unknown });
   const pw = typeof body.password === "string" ? body.password : "";
   if (!c.env.APP_PASSWORD || !safeEqual(pw, c.env.APP_PASSWORD)) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO login_failures (at) VALUES (?)").bind(now),
+      c.env.DB.prepare("DELETE FROM login_failures WHERE at < ?").bind(new Date(Date.parse(now) - 864e5).toISOString()),
+    ]);
     return c.json({ error: "wrong_password" }, 401);
   }
+  await c.env.DB.prepare("DELETE FROM login_failures").run();
   const token = await signSession(c.env.SESSION_SECRET, Date.now() + YEAR_S * 1000);
   setCookie(c, COOKIE, token, { httpOnly: true, secure: true, sameSite: "Lax", path: "/", maxAge: YEAR_S });
   return c.json({ ok: true });

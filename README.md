@@ -36,7 +36,7 @@ Set the secrets. `wrangler secret put` asks for each value:
 ```sh
 node scripts/gen-vapid.mjs                  # prints VAPID_PUBLIC_KEY=… and VAPID_PRIVATE_KEY=…
 
-npx wrangler secret put APP_PASSWORD        # the password he'll sign in with
+npx wrangler secret put APP_PASSWORD        # the password he'll sign in with: make it long (4+ random words)
 npx wrangler secret put SESSION_SECRET      # any long random text, e.g. from: openssl rand -hex 32
 npx wrangler secret put VAPID_PUBLIC_KEY    # from gen-vapid
 npx wrangler secret put VAPID_PRIVATE_KEY   # from gen-vapid
@@ -61,6 +61,10 @@ To publish a later update, run `npm run deploy` again. If an update adds files t
 3. Open **House Watch** from the Home Screen (not from Safari).
 4. Go to **Settings** → **Turn on notifications** → **Allow**.
 5. Tap **Send test**. A notification should arrive within a few seconds.
+
+The password protects every house's access notes. After 10 wrong tries, sign-in pauses for 15 minutes.
+Signing out only signs out that phone. To sign out everywhere (e.g. a lost phone), set a new
+`SESSION_SECRET` with `npx wrangler secret put SESSION_SECRET`.
 
 Notifications on iPhone only work in the Home Screen app (iOS 16.4 or newer), not in a Safari tab.
 Reminder times use the time zone set in Settings (default America/New_York).

@@ -32,7 +32,7 @@ self.addEventListener("fetch", (e) => {
 });
 
 self.addEventListener("push", (e) => {
-  let data = { title: "House Watch", body: "", url: "/" };
+  let data = { title: "House Watch", body: "", url: "/", tag: "" };
   try {
     data = { ...data, ...e.data.json() };
   } catch {
@@ -43,7 +43,7 @@ self.addEventListener("push", (e) => {
       body: data.body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
-      tag: data.url,
+      tag: data.tag || data.url,
       data: { url: data.url },
     }),
   );

@@ -80,6 +80,45 @@ export async function openNextOccurrence(db: D1Database, task: Task, afterLocalD
     .run();
 }
 
+/**
+ * Keep a repeating series moving even when items are missed: if the task has no open
+ * occurrence dated today or later, open the next scheduled one (missed ones stay open as overdue).
+ */
+export async function ensureUpcoming(db: D1Database, task: Task, tz: string, today: string): Promise<void> {
+  if (!task.active || task.repeat_kind === "none") return;
+  const upcoming = await db.prepare("SELECT 1 FROM occurrences WHERE task_id = ? AND done_at IS NULL AND due_date >= ?").bind(task.id, today).first();
+  if (upcoming) return;
+  const last = await db.prepare("SELECT MAX(due_date) AS d FROM occurrences WHERE task_id = ?").bind(task.id).first<{ d: string | null }>();
+  const yesterday = addDays(today, -1);
+  await openNextOccurrence(db, task, last?.d ? (last.d > yesterday ? last.d : yesterday) : null, tz, today);
+}
+
+/** Run ensureUpcoming for every active repeating task that needs it. */
+export async function rollAll(db: D1Database, tz: string, today: string): Promise<void> {
+  const { results } = await db.prepare(
+    `SELECT t.* FROM tasks t JOIN houses h ON h.id = t.house_id
+     WHERE t.active = 1 AND t.repeat_kind != 'none' AND h.archived = 0
+       AND NOT EXISTS (SELECT 1 FROM occurrences o WHERE o.task_id = t.id AND o.done_at IS NULL AND o.due_date >= ?)`,
+  ).bind(today).all<Task>();
+  for (const t of results) await ensureUpcoming(db, t, tz, today);
+}
+
+/** Recompute due/remind times of open occurrences (after a time zone change). */
+export async function recomputeOpen(db: D1Database, tz: string, now: string): Promise<void> {
+  const { results } = await db.prepare(
+    `SELECT o.id, o.due_date, o.remind_at, o.reminded_at, t.time_of_day, t.remind
+     FROM occurrences o JOIN tasks t ON t.id = o.task_id WHERE o.done_at IS NULL`,
+  ).all<{ id: number; due_date: string; remind_at: string | null; reminded_at: string | null; time_of_day: string; remind: Remind }>();
+  const stmts = results.map((r) => {
+    const due = localToUtc(r.due_date, r.time_of_day, tz);
+    const rem = remindAt(r.due_date, r.time_of_day, r.remind, tz);
+    // A reminder that now lies in the future should fire again at its new time.
+    const resetReminded = rem !== null && rem > now ? null : r.reminded_at;
+    return db.prepare("UPDATE occurrences SET due_at = ?, remind_at = ?, reminded_at = ? WHERE id = ?").bind(due, rem, resetReminded, r.id);
+  });
+  if (stmts.length) await db.batch(stmts);
+}
+
 type OccRow = { id: number; task_id: number; house_id: number; house_name: string; title: string; due_date: string; due_at: string; done_at: string | null };
 
 const OCC_SELECT = `SELECT o.id, o.task_id, t.house_id, h.name AS house_name, t.title, o.due_date, o.due_at, o.done_at
@@ -103,6 +142,7 @@ const tasks = new Hono<AppEnv>();
 
 tasks.get("/tasks", async (c) => {
   const houseId = c.req.query("house_id");
+  if (houseId !== undefined && !/^\d+$/.test(houseId)) fail(400, "invalid_field", { field: "house_id" });
   const stmt = houseId
     ? c.env.DB.prepare("SELECT * FROM tasks WHERE house_id = ? ORDER BY title COLLATE NOCASE").bind(Number(houseId))
     : c.env.DB.prepare("SELECT * FROM tasks ORDER BY title COLLATE NOCASE");
@@ -160,20 +200,23 @@ tasks.post("/occurrences/:id/done", async (c) => {
   const task = await getTask(c.env.DB, occ.task_id);
   let next: Occ | null = null;
   if (task.repeat_kind !== "none") {
-    await openNextOccurrence(c.env.DB, task, occ.due_date > today ? occ.due_date : today, tz, today);
-    const r = await c.env.DB.prepare(`${OCC_SELECT} WHERE o.task_id = ? AND o.done_at IS NULL ORDER BY o.due_date LIMIT 1`).bind(task.id).first<OccRow>();
+    await ensureUpcoming(c.env.DB, task, tz, today);
+    const r = await c.env.DB.prepare(`${OCC_SELECT} WHERE o.task_id = ? AND o.done_at IS NULL AND o.due_date >= ? ORDER BY o.due_date LIMIT 1`)
+      .bind(task.id, occ.due_date < today ? today : occ.due_date).first<OccRow>();
     next = r ? toOcc(r, now) : null;
   }
   return c.json({ done: await getOcc(c.env.DB, occId, now), next });
 });
 
 tasks.post("/occurrences/:id/undo", async (c) => {
-  const { now } = await context(c);
+  const { now, today } = await context(c);
   const occ = await getOcc(c.env.DB, id(c.req.param("id")), now);
   const occId = occ.id!;
   if (!occ.done_at) return c.json(occ);
+  const keepFrom = occ.due_date > today ? occ.due_date : today;
   await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM occurrences WHERE task_id = ? AND done_at IS NULL AND id != ?").bind(occ.task_id, occId),
+    c.env.DB.prepare("DELETE FROM occurrences WHERE task_id = ? AND done_at IS NULL AND reminded_at IS NULL AND id != ? AND due_date > ?")
+      .bind(occ.task_id, occId, keepFrom),
     c.env.DB.prepare("UPDATE occurrences SET done_at = NULL WHERE id = ?").bind(occId),
   ]);
   return c.json(await getOcc(c.env.DB, occId, now));
@@ -184,7 +227,8 @@ tasks.get("/calendar", async (c) => {
   const to = c.req.query("to");
   if (!isDate(from) || !isDate(to) || to < from) fail(400, "invalid_range");
   if (toDay(to) - toDay(from) + 1 > MAX_RANGE_DAYS) fail(400, "range_too_long");
-  const { tz, now } = await context(c);
+  const { tz, now, today } = await context(c);
+  await rollAll(c.env.DB, tz, today);
 
   const stored = await c.env.DB.prepare(
     `${OCC_SELECT} WHERE o.due_date BETWEEN ? AND ? AND h.archived = 0 AND (t.active = 1 OR o.done_at IS NOT NULL)`,
@@ -192,10 +236,13 @@ tasks.get("/calendar", async (c) => {
   const out: Occ[] = stored.results.map((r) => toOcc(r, now));
 
   // Project future dates after each active task's open occurrence.
+  // Project after each active series' latest stored row (open or done).
   const open = await c.env.DB.prepare(
-    `SELECT t.*, h.name AS house_name, o.due_date AS open_date FROM tasks t
-     JOIN houses h ON h.id = t.house_id JOIN occurrences o ON o.task_id = t.id AND o.done_at IS NULL
-     WHERE t.active = 1 AND h.archived = 0 AND t.repeat_kind != 'none' AND o.due_date <= ?`,
+    `SELECT t.*, h.name AS house_name, (SELECT MAX(o.due_date) FROM occurrences o WHERE o.task_id = t.id) AS open_date
+     FROM tasks t JOIN houses h ON h.id = t.house_id
+     WHERE t.active = 1 AND h.archived = 0 AND t.repeat_kind != 'none'
+       AND EXISTS (SELECT 1 FROM occurrences o WHERE o.task_id = t.id AND o.done_at IS NULL)
+       AND (SELECT MAX(o.due_date) FROM occurrences o WHERE o.task_id = t.id) <= ?`,
   ).bind(to).all<Task & { house_name: string; open_date: string }>();
   for (const t of open.results) {
     const start = addDays(t.open_date, 1) > from ? addDays(t.open_date, 1) : from;
@@ -211,7 +258,8 @@ tasks.get("/calendar", async (c) => {
 });
 
 tasks.get("/today", async (c) => {
-  const { now, today } = await context(c);
+  const { tz, now, today } = await context(c);
+  await rollAll(c.env.DB, tz, today);
   const { results } = await c.env.DB.prepare(
     `${OCC_SELECT} WHERE o.done_at IS NULL AND t.active = 1 AND h.archived = 0 AND o.due_date <= ? ORDER BY o.due_at`,
   ).bind(today).all<OccRow>();

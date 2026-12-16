@@ -38,3 +38,11 @@ it("rejects a tampered or expired token", async () => {
   expect(await verifySession("other", t, Date.now())).toBe(false);
   expect(await verifySession("s", t, Date.now() + 2000)).toBe(false);
 });
+
+it("locks sign-in after 10 wrong passwords in 15 minutes", async () => {
+  const at = (password: string, now: string) =>
+    SELF.fetch(BASE + "/api/login", { method: "POST", body: JSON.stringify({ password }), headers: { "content-type": "application/json", "x-test-now": now } });
+  for (let i = 0; i < 10; i++) expect((await at("bad", "2030-01-01T00:00:00Z")).status).toBe(401);
+  expect((await at("test-pass", "2030-01-01T00:05:00Z")).status).toBe(429);
+  expect((await at("test-pass", "2030-01-01T00:20:00Z")).status).toBe(200);
+});

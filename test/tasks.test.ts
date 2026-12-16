@@ -115,3 +115,40 @@ it("lists and deletes tasks", async () => {
   expect(await at(`/api/tasks?house_id=${h.id}`)).toEqual([]);
   expect(await openOcc(t.id)).toBeUndefined();
 });
+
+it("a missed repeating job keeps the series going (spec: next opens when the current one passes)", async () => {
+  const h = await newHouse();
+  const t = await at("/api/tasks", { method: "POST", now: "2026-12-14T12:00:00.000Z",
+    json: { house_id: h.id, title: "Feed cat", start_date: "2026-12-14", time_of_day: "09:00", repeat_kind: "days", repeat_every: 1, remind: "at" } });
+  // Created on Monday Dec 14 → open occurrence Dec 14; now it's Wednesday Dec 16, never ticked.
+  const wed = await at("/api/today");
+  expect(wed.overdue.filter((o: any) => o.task_id === t.id).map((o: any) => o.due_date)).toEqual(["2026-12-14"]);
+  expect(wed.today.filter((o: any) => o.task_id === t.id).map((o: any) => o.due_date)).toEqual(["2026-12-16"]);
+  // Ticking Monday's late must not skip today's job.
+  const mon = wed.overdue.find((o: any) => o.task_id === t.id);
+  const r = await at(`/api/occurrences/${mon.id}/done`, { method: "POST" });
+  expect(r.next.due_date).toBe("2026-12-16");
+  const after = await at("/api/today");
+  expect(after.today.filter((o: any) => o.task_id === t.id).map((o: any) => o.due_date)).toEqual(["2026-12-16"]);
+  // Calendar shows no duplicate dates for the task.
+  const cal = (await at("/api/calendar?from=2026-12-14&to=2026-12-20")).filter((o: any) => o.task_id === t.id).map((o: any) => o.due_date);
+  expect(cal).toEqual([...new Set(cal)]);
+  expect(cal).toEqual(["2026-12-14", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]);
+});
+
+it("changing the time zone moves already-scheduled items", async () => {
+  const h = await newHouse();
+  const t = await newTask({ house_id: h.id, title: "TZ move", start_date: "2026-12-20", time_of_day: "09:00", remind: "at" });
+  expect((await openOcc(t.id)).due_at).toBe("2026-12-20T14:00:00.000Z");
+  await at("/api/settings", { method: "PUT", json: { timezone: "America/Chicago" } });
+  try {
+    expect((await openOcc(t.id)).due_at).toBe("2026-12-20T15:00:00.000Z");
+  } finally {
+    await at("/api/settings", { method: "PUT", json: { timezone: "America/New_York" } });
+  }
+  expect((await openOcc(t.id)).due_at).toBe("2026-12-20T14:00:00.000Z");
+});
+
+it("rejects a non-numeric house filter with 400", async () => {
+  expect((await api("/api/tasks?house_id=abc", { now: NOW })).status).toBe(400);
+});

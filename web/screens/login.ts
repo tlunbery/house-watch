@@ -14,7 +14,9 @@ export default function login(root: HTMLElement) {
       await api("/api/login", { method: "POST", json: { password: pw.value } });
       go("#/");
     } catch (e) {
-      err.textContent = e instanceof ApiError && e.status === 401 ? "Wrong password" : "Couldn't sign in. Check your connection.";
+      err.textContent = e instanceof ApiError && e.status === 401 ? "Wrong password"
+        : e instanceof ApiError && e.status === 429 ? "Too many wrong tries. Wait 15 minutes, then try again."
+        : "Couldn't sign in. Check your connection.";
       pw.select();
     } finally {
       btn.disabled = false;

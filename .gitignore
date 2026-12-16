@@ -1,0 +1,8 @@
+node_modules/
+dist/client/*
+!dist/client/.gitkeep
+.wrangler/
+.dev.vars
+.superpowers/
+test-results/
+playwright-report/

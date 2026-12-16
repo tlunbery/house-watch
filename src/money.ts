@@ -4,7 +4,7 @@ export type Totals = { owed_cents: number; month_cents: number; all_time_cents: 
 
 /**
  * Money totals for one house, or every house (archived included) when `houseId` is null.
- * Charges are check-ins plus expenses; owed is charges minus payments.
+ * Charges are check-ins plus expenses; owed is charges minus payments (for all houses, the sum of houses that owe).
  * "This month" is the current calendar month in the settings time zone.
  */
 export async function houseTotals(db: D1Database, houseId: number | null, tz: string, nowIso: string): Promise<Totals> {
@@ -23,7 +23,11 @@ export async function houseTotals(db: D1Database, houseId: number | null, tz: st
     db.prepare(`SELECT COALESCE(SUM(amount_cents), 0) AS total, 0 AS month FROM payments ${where}`).bind(...args),
   ]);
   const c = charges.results[0];
-  return { owed_cents: c.total - paid.results[0].total, month_cents: c.month, all_time_cents: c.total };
+  // Across houses, one homeowner's credit must not hide what another owes: count only positive balances.
+  const owed = houseId === null
+    ? [...(await owedByHouse(db)).values()].reduce((sum, o) => sum + Math.max(0, o), 0)
+    : c.total - paid.results[0].total;
+  return { owed_cents: owed, month_cents: c.month, all_time_cents: c.total };
 }
 
 /** Owed per house id (houses with no charges or payments are absent). */

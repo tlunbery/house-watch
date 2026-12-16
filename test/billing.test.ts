@@ -167,3 +167,17 @@ it("a double-tap on mark paid records only one payment", async () => {
   expect(list.payments).toHaveLength(1);
   expect(list.totals.owed_cents).toBe(0);
 });
+
+it("one house's credit doesn't hide what another house owes in the all-houses total", async () => {
+  const before = (await apiJson("/api/today", { now: NOW })).totals.owed_cents;
+  const a = await newHouse();
+  const b = await newHouse();
+  await checkIn(a.id);
+  await checkIn(a.id);
+  const e = await checkIn(b.id);
+  await markPaid(b.id);
+  await apiJson(`/api/entries/${e.id}`, { method: "DELETE" }); // b is now in credit by $30
+  const t = await apiJson("/api/today", { now: NOW });
+  expect(t.totals.owed_cents - before).toBe(6000);
+  expect(t.houses.find((r: any) => r.house.id === b.id).owed_cents).toBe(-3000);
+});

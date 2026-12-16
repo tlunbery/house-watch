@@ -44,7 +44,7 @@ async function main() {
   const vars = [["APP_PASSWORD", PASSWORD], ["SESSION_SECRET", "e2e-session-secret"], ["VAPID_SUBJECT", "mailto:e2e@example.com"], ...vapid]
     .flatMap(([k, v]) => ["--var", `${k}:${v}`]);
   const server = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--persist-to", PERSIST, "--test-scheduled", ...vars], {
-    cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+    cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
   });
   let serverLog = "";
   server.stdout.on("data", (d) => (serverLog += d));
@@ -157,7 +157,9 @@ async function main() {
     process.exitCode = 1;
   } finally {
     await browser.close();
-    server.kill("SIGTERM");
+    // wrangler runs under npx; kill the whole process group so workerd stops too.
+    try { process.kill(-server.pid, "SIGTERM"); } catch {}
+    process.exit(process.exitCode ?? 0);
   }
 }
 

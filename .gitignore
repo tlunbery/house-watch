@@ -7,3 +7,4 @@ dist/client/*
 test-results/
 playwright-report/
 src/static-assets.gen.ts
+exports/

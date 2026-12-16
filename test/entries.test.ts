@@ -101,3 +101,10 @@ it("rejects non-image uploads", async () => {
   fd.append("file", new File(["hi"], "a.txt", { type: "text/plain" }));
   expect((await api(`/api/entries/${e.id}/photos`, { method: "POST", body: fd })).status).toBe(400);
 });
+
+it("gets a single entry", async () => {
+  const h = await newHouse();
+  const e = await apiJson(`/api/houses/${h.id}/entries`, { method: "POST", json: { start_at: "2026-12-16T14:00:00Z", end_at: "2026-12-16T15:00:00Z", note: "one" } });
+  expect(await apiJson(`/api/entries/${e.id}`)).toMatchObject({ id: e.id, note: "one", minutes: 60, photos: [] });
+  expect((await api("/api/entries/999999")).status).toBe(404);
+});

@@ -69,6 +69,8 @@ entries.post("/houses/:id/clock-in", async (c) => {
 
 entries.get("/entries/open", async (c) => c.json(await getOpenEntry(c.env.DB)));
 
+entries.get("/entries/:id", async (c) => c.json(await getEntry(c.env.DB, id(c.req.param("id")))));
+
 entries.post("/entries/:id/clock-out", async (c) => {
   const entryId = id(c.req.param("id"));
   const e = await getEntry(c.env.DB, entryId);
